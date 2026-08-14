@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPDY — Friendly Neighborhood Engineer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* ===========================================================================
+   TOKENS
+   =========================================================================== */
+:root{
+  --crimson:#E32832; --web:#F5F3EE; --ink:#121212; --void:#0A0A0B;
+  --cyan:#00C2FF; --magenta:#FF1E8E; --news:#EDE6D6;
+  --lens:radial-gradient(circle 0px at 50% 50%, #000 0%, transparent 100%);
+  --pad:clamp(20px,5vw,40px);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--ink); color:var(--web);
+  font-family:'Space Grotesk',system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  background-image:radial-gradient(rgba(245,243,238,.055) 1px,transparent 1px);
+  background-size:3px 3px;
+}
+::selection{background:var(--crimson);color:var(--web)}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
+a{color:inherit;text-decoration:none}
+
+/* Poster type: tight tracking, tall stack, nothing left to breathe */
+.poster{font-family:'Archivo Black',Impact,sans-serif;text-transform:uppercase;line-height:.84;letter-spacing:-.045em}
+.mono{font-family:'Space Mono',monospace}
+/* Misregistered plates — a press slightly out of alignment */
+.misreg{text-shadow:-.02em 0 0 var(--cyan), .02em 0 0 var(--magenta)}
+
+.wrap{max-width:1240px;margin:0 auto;padding-inline:var(--pad)}
+section{position:relative}
+
+/* Structural device: comic narration box. Sections get narrated, not numbered —
+   they aren't a sequence, so 01/02/03 would encode order that isn't there. */
+.caption{
+  display:inline-flex;align-items:center;gap:8px;background:var(--news);color:var(--ink);
+  border:2px solid var(--ink);padding:6px 12px;font-family:'Space Mono',monospace;
+  font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.2em;
+  box-shadow:4px 4px 0 rgba(10,10,11,.9);
+}
+.dot{width:6px;height:6px;background:var(--crimson);animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+.sec-head{margin-bottom:clamp(40px,6vw,64px)}
+.sec-head h2{font-size:clamp(44px,8vw,104px);margin-top:20px}
+.lede{margin-top:20px;max-width:36rem;color:rgba(245,243,238,.6);line-height:1.65}
+
+/* ===========================================================================
+   NAV
+   =========================================================================== */
+nav{position:fixed;inset:0 0 auto 0;z-index:50;border-bottom:1px solid transparent;
+    backdrop-filter:blur(6px);transition:background .3s,border-color .3s}
+nav.solid{background:rgba(10,10,11,.92);border-bottom-color:rgba(245,243,238,.15)}
+.nav-in{display:flex;align-items:center;justify-content:space-between;padding:16px var(--pad);max-width:1240px;margin:0 auto}
+.logo{font-family:'Archivo Black',sans-serif;font-size:26px;letter-spacing:-.045em;text-transform:uppercase}
+.logo span{color:var(--crimson)}
+.nav-links{display:none;gap:32px;align-items:center}
+@media(min-width:860px){.nav-links{display:flex}}
+.nav-links a{font-family:'Space Mono',monospace;font-size:12px;text-transform:uppercase;
+  letter-spacing:.2em;color:rgba(245,243,238,.7);position:relative;transition:color .2s}
+.nav-links a:hover{color:var(--web)}
+.nav-links a::after{content:'';position:absolute;left:0;bottom:-6px;height:1px;width:0;background:var(--crimson);transition:width .3s}
+.nav-links a:hover::after{width:100%}
+.nav-cta{border:2px solid var(--crimson);color:var(--crimson)!important;padding:8px 16px;font-weight:700}
+.nav-cta:hover{background:var(--crimson);color:var(--web)!important}
+
+/* ===========================================================================
+   HERO
+   =========================================================================== */
+.hero{padding:clamp(120px,16vh,168px) 0 clamp(56px,8vw,96px)}
+.hero-grid{display:grid;gap:clamp(40px,6vw,64px);align-items:center}
+@media(min-width:1000px){.hero-grid{grid-template-columns:1.1fr .9fr}}
+.eyebrow{margin-top:24px;font-family:'Space Mono',monospace;font-size:clamp(11px,1.4vw,14px);
+  text-transform:uppercase;letter-spacing:.32em;color:var(--crimson)}
+h1{margin-top:16px}
+.line-clip{display:block;overflow:hidden}
+.line{display:block;font-family:'Archivo Black',sans-serif;text-transform:uppercase;
+  line-height:.82;letter-spacing:-.045em;font-size:clamp(52px,11vw,104px)}
+.line.red{color:var(--crimson)}
+.hero p.blurb{margin-top:28px;max-width:28rem;color:rgba(245,243,238,.6);line-height:1.7}
+.ctas{margin-top:36px;display:flex;flex-wrap:wrap;gap:16px}
+.btn{display:inline-flex;align-items:center;gap:12px;padding:16px 28px;border:2px solid;
+  font-family:'Space Mono',monospace;font-size:12px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.2em;transition:transform .25s,box-shadow .25s,background .25s,color .25s}
+.btn-primary{background:var(--crimson);border-color:var(--crimson);color:var(--web)}
+.btn-primary:hover{transform:translateY(-4px);box-shadow:3px 3px 0 var(--void)}
+.btn-ghost{border-color:rgba(245,243,238,.3);color:var(--web)}
+.btn-ghost:hover{background:var(--web);border-color:var(--web);color:var(--ink)}
+
+/* --- THE SIGNATURE: lens reveal ------------------------------------------ */
+.reveal{
+  position:relative;aspect-ratio:4/5;width:100%;overflow:hidden;cursor:crosshair;
+  border:2px solid rgba(245,243,238,.2);background:var(--void);user-select:none;
+}
+.reveal .layer{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+/* Every masked layer reads the same custom property, so they can never fall
+   out of registration with each other. */
+.reveal .masked{-webkit-mask-image:var(--lens);mask-image:var(--lens);
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.plate{opacity:.6;mix-blend-mode:screen}
+.plate.c{filter:saturate(0) sepia(1) hue-rotate(150deg) saturate(6);transform:translate3d(-4px,0,0)}
+.plate.m{filter:saturate(0) sepia(1) hue-rotate(280deg) saturate(6);transform:translate3d(4px,0,0)}
+.ring{position:absolute;left:0;top:0;border:2px solid rgba(245,243,238,.85);border-radius:50%;
+  pointer-events:none;mix-blend-mode:difference;opacity:0}
+.ring i{position:absolute;background:var(--web)}
+.ring .t{left:50%;top:0;width:1px;height:12px;transform:translateX(-50%)}
+.ring .b{left:50%;bottom:0;width:1px;height:12px;transform:translateX(-50%)}
+.ring .l{left:0;top:50%;height:1px;width:12px;transform:translateY(-50%)}
+.ring .r{right:0;top:50%;height:1px;width:12px;transform:translateY(-50%)}
+.ring::before{content:'';position:absolute;inset:-9px;border:1px dashed rgba(227,40,50,.7);border-radius:50%}
+.reveal-hint{position:absolute;left:12px;bottom:12px;border:1px solid rgba(245,243,238,.2);
+  background:rgba(18,18,18,.8);padding:5px 9px;font-family:'Space Mono',monospace;font-size:10px;
+  text-transform:uppercase;letter-spacing:.2em;color:rgba(245,243,238,.7);transition:opacity .3s}
+.reveal:hover .reveal-hint{opacity:0}
+.grain::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px)}
+.credit{margin-top:12px;text-align:right;font-family:'Space Mono',monospace;font-size:10px;
+  text-transform:uppercase;letter-spacing:.25em;color:rgba(245,243,238,.35)}
+
+/* ===========================================================================
+   MARQUEE
+   =========================================================================== */
+.marquee{background:var(--crimson);border-block:2px solid rgba(245,243,238,.15);
+  padding:18px 0;overflow:hidden}
+.track{display:flex;width:max-content;align-items:center;gap:32px;white-space:nowrap;will-change:transform}
+.track .item{display:flex;align-items:center;gap:32px}
+.track .role{font-family:'Archivo Black',sans-serif;text-transform:uppercase;letter-spacing:-.045em;
+  font-size:clamp(24px,3.4vw,40px)}
+
+/* ===========================================================================
+   ABOUT
+   =========================================================================== */
+.pad{padding-block:clamp(72px,11vw,128px)}
+.about-grid{display:grid;gap:clamp(40px,6vw,64px)}
+@media(min-width:1000px){.about-grid{grid-template-columns:1fr 360px}}
+.about p{max-width:42rem;line-height:1.75;color:rgba(245,243,238,.6)}
+.about p.first{font-size:clamp(17px,2vw,20px);color:rgba(245,243,238,.9)}
+.about p+p{margin-top:20px}
+.stats{margin-top:48px;display:grid;grid-template-columns:repeat(3,1fr);gap:1px;
+  background:rgba(245,243,238,.15);border:2px solid rgba(245,243,238,.15)}
+.stats div{background:var(--ink);padding:24px 12px;text-align:center}
+.stats dt{font-family:'Archivo Black',sans-serif;font-size:clamp(30px,4vw,46px);color:var(--crimson);letter-spacing:-.045em}
+.stats dd{margin-top:8px;font-family:'Space Mono',monospace;font-size:10px;text-transform:uppercase;
+  letter-spacing:.18em;color:rgba(245,243,238,.5)}
+.badge{position:relative;border:2px solid var(--web);background:var(--void);box-shadow:10px 10px 0 var(--crimson);align-self:start;max-width:360px;width:100%;margin-inline:auto}
+.badge img,.badge svg.pic{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.badge figcaption{display:flex;justify-content:space-between;align-items:center;gap:12px;
+  background:var(--web);color:var(--ink);border-top:2px solid var(--web);padding:12px 16px}
+.badge figcaption b{font-family:'Archivo Black',sans-serif;font-size:14px;text-transform:uppercase;letter-spacing:-.02em}
+.badge figcaption span{font-family:'Space Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.18em;color:var(--crimson)}
+
+/* ===========================================================================
+   TECH STACK
+   =========================================================================== */
+.stack{display:flex;flex-direction:column;gap:24px;border-block:2px solid rgba(245,243,238,.15);padding-block:40px}
+@media(min-width:860px){.stack{flex-direction:row;align-items:center;gap:48px}}
+.stack h3{flex-shrink:0;font-family:'Space Mono',monospace;font-size:12px;font-weight:400;
+  text-transform:uppercase;letter-spacing:.28em;color:rgba(245,243,238,.45)}
+.tags{display:flex;flex-wrap:wrap;gap:10px;list-style:none}
+.tag{display:inline-block;border:1px solid rgba(245,243,238,.2);background:var(--void);
+  padding:8px 16px;font-family:'Space Mono',monospace;font-size:12px;text-transform:uppercase;
+  letter-spacing:.12em;color:rgba(245,243,238,.75);transition:background .2s,border-color .2s,color .2s}
+.tag:hover{background:var(--crimson);border-color:var(--crimson);color:var(--web)}
+
+/* ===========================================================================
+   SKILLS
+   =========================================================================== */
+.grid4{display:grid;gap:20px;grid-template-columns:1fr}
+@media(min-width:640px){.grid4{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1100px){.grid4{grid-template-columns:repeat(4,1fr)}}
+.card{position:relative;border:2px solid rgba(245,243,238,.15);background:var(--void);padding:24px;
+  overflow:hidden;transition:transform .3s,border-color .3s,box-shadow .3s}
+.card:hover{transform:translateY(-8px);border-color:var(--crimson);box-shadow:6px 6px 0 var(--crimson)}
+.card::before{content:'';position:absolute;left:0;top:0;height:2px;width:0;background:var(--crimson);transition:width .5s}
+.card:hover::before{width:100%}
+.card h3{font-family:'Archivo Black',sans-serif;font-size:30px;text-transform:uppercase;
+  letter-spacing:-.045em;transition:color .3s}
+.card:hover h3{color:var(--crimson)}
+.card .blurb{margin-top:8px;font-family:'Space Mono',monospace;font-size:10px;text-transform:uppercase;
+  letter-spacing:.16em;color:rgba(245,243,238,.4)}
+.card ul{margin-top:24px;list-style:none;display:grid;gap:10px}
+.card li{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:rgba(245,243,238,.7)}
+.card li::before{content:'';flex:0 0 6px;height:6px;margin-top:6px;background:var(--crimson);transform:rotate(45deg)}
+
+/* ===========================================================================
+   PROJECTS
+   =========================================================================== */
+.work{background:var(--void);border-block:2px solid rgba(245,243,238,.15)}
+.grid3{display:grid;gap:20px;grid-template-columns:1fr}
+@media(min-width:720px){.grid3{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1100px){.grid3{grid-template-columns:repeat(3,1fr)}}
+.proj{position:relative;display:flex;flex-direction:column;justify-content:space-between;
+  border:2px solid rgba(245,243,238,.15);background:var(--ink);padding:28px;overflow:hidden;
+  transition:transform .3s,border-color .3s,box-shadow .3s}
+.proj:hover{transform:translateY(-8px);border-color:var(--crimson);box-shadow:6px 6px 0 var(--crimson)}
+.proj .metric{font-family:'Space Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.22em;color:var(--crimson)}
+.proj h3{margin-top:12px;font-family:'Archivo Black',sans-serif;font-size:clamp(26px,3vw,34px);
+  text-transform:uppercase;line-height:.9;letter-spacing:-.045em}
+.proj .sum{margin-top:16px;font-size:14px;line-height:1.7;color:rgba(245,243,238,.6)}
+.proj .tags{margin-top:32px}
+.proj .tags li{border:1px solid rgba(245,243,238,.2);padding:4px 10px;font-family:'Space Mono',monospace;
+  font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:rgba(245,243,238,.55)}
+.proj .go{margin-top:24px;display:flex;align-items:center;gap:8px;font-family:'Space Mono',monospace;
+  font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.2em}
+.proj .go svg{transition:transform .3s}
+.proj:hover .go svg{transform:translateX(6px)}
+.webcorner{position:absolute;top:0;right:0;transform:rotate(90deg);color:rgba(227,40,50,0);
+  transition:color .5s;pointer-events:none}
+.proj:hover .webcorner{color:rgba(227,40,50,.35)}
+
+/* The slinger: hangs off the right edge of the work section */
+.slinger{position:absolute;top:0;bottom:0;right:8px;width:96px;display:none;pointer-events:none;perspective:900px}
+@media(min-width:1240px){.slinger{display:block}}
+.slinger .sticky{position:sticky;top:96px;display:flex;flex-direction:column;align-items:center}
+.silk{width:1px;height:96px;transform-origin:top;
+  background:linear-gradient(to bottom,transparent,rgba(245,243,238,.4),rgba(245,243,238,.7))}
+.rig{transform-style:preserve-3d}
+.spider{filter:drop-shadow(0 0 18px rgba(227,40,50,.45))}
+
+/* ===========================================================================
+   CONTACT
+   =========================================================================== */
+.contact-grid{display:grid;gap:clamp(44px,7vw,80px)}
+@media(min-width:1000px){.contact-grid{grid-template-columns:.9fr 1.1fr}}
+.mailto{margin-top:32px;display:inline-block;border-bottom:2px solid var(--crimson);padding-bottom:4px;
+  font-family:'Space Mono',monospace;font-size:14px;letter-spacing:.1em;transition:color .2s}
+.mailto:hover{color:var(--crimson)}
+.socials{margin-top:40px;display:flex;flex-wrap:wrap;gap:24px;list-style:none}
+.socials a{font-family:'Space Mono',monospace;font-size:12px;text-transform:uppercase;
+  letter-spacing:.2em;color:rgba(245,243,238,.5);transition:color .2s}
+.socials a:hover{color:var(--web)}
+form{position:relative;border:2px solid rgba(245,243,238,.2);background:var(--void);padding:clamp(24px,4vw,40px)}
+.field{position:relative;margin-bottom:24px}
+label{display:block;margin-bottom:8px;font-family:'Space Mono',monospace;font-size:10px;
+  text-transform:uppercase;letter-spacing:.22em;color:rgba(245,243,238,.45)}
+input,textarea{width:100%;background:var(--ink);border:2px solid rgba(245,243,238,.2);
+  padding:14px 16px;color:var(--web);font-family:'Space Grotesk',sans-serif;font-size:15px;transition:border-color .2s}
+input::placeholder,textarea::placeholder{color:rgba(245,243,238,.25)}
+input:focus,textarea:focus{outline:none;border-color:var(--crimson)}
+textarea{resize:none}
+.err{border-color:var(--crimson)!important}
+.msg{margin-top:8px;font-family:'Space Mono',monospace;font-size:11px;color:var(--crimson);min-height:14px}
+.send{width:100%;background:var(--crimson);border:2px solid var(--crimson);color:var(--web);
+  padding:16px;font-family:'Space Mono',monospace;font-size:12px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.24em;cursor:pointer;transition:transform .25s,box-shadow .25s}
+.send:hover{transform:translateY(-4px);box-shadow:3px 3px 0 var(--void)}
+.send:disabled{background:transparent;border-color:rgba(245,243,238,.25);color:rgba(245,243,238,.5);
+  transform:none;box-shadow:none;cursor:default}
+.corner-tl{position:absolute;top:0;left:0;color:rgba(245,243,238,.1);pointer-events:none}
+.corner-br{position:absolute;bottom:0;right:0;transform:rotate(180deg);color:rgba(227,40,50,.2);pointer-events:none}
+
+/* ===========================================================================
+   FOOTER
+   =========================================================================== */
+footer{border-top:2px solid rgba(245,243,238,.15);background:var(--void)}
+.foot{display:flex;flex-direction:column;gap:20px;padding-block:40px;align-items:flex-start}
+@media(min-width:860px){.foot{flex-direction:row;align-items:center;justify-content:space-between}}
+.foot .small{font-family:'Space Mono',monospace;font-size:11px;text-transform:uppercase;
+  letter-spacing:.2em;color:rgba(245,243,238,.4)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<a href="#work" class="sr">Skip to work</a>
+
+<!-- Face panel defined once, referenced by all three masked layers -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="cool" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2A3350"/><stop offset="100%" stop-color="#0E1119"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#F5F3EE" stroke-opacity=".07"/>
+    </pattern>
+    <g id="facepanel">
+      <rect width="800" height="1000" fill="url(#cool)"/>
+      <rect width="800" height="1000" fill="url(#grid)"/>
+      <g fill="#F5F3EE" fill-opacity=".16">
+        <ellipse cx="400" cy="340" rx="132" ry="160"/>
+        <path d="M180 1000c0-160 98-262 220-262s220 102 220 262z"/>
+      </g>
+      <ellipse cx="400" cy="340" rx="132" ry="160" fill="none" stroke="#00C2FF" stroke-opacity=".55" stroke-width="3"/>
+      <g font-family="'Space Mono',monospace" fill="#F5F3EE" text-anchor="middle">
+        <text x="400" y="330" font-size="30" letter-spacing="6" fill-opacity=".9">YOUR FACE</text>
+        <text x="400" y="370" font-size="17" letter-spacing="3" fill-opacity=".55">drop your headshot here</text>
+      </g>
+    </g>
+    <g id="webcorner" stroke="currentColor" fill="none" stroke-width=".7" stroke-linecap="round">
+      <line x1="0" y1="0" x2="100.0" y2="0.0"/><line x1="0" y1="0" x2="96.6" y2="25.9"/><line x1="0" y1="0" x2="86.6" y2="50.0"/><line x1="0" y1="0" x2="70.7" y2="70.7"/><line x1="0" y1="0" x2="50.0" y2="86.6"/><line x1="0" y1="0" x2="25.9" y2="96.6"/><line x1="0" y1="0" x2="0.0" y2="100.0"/>
+      <path d="M30.6 0.0 Q26.3 3.5 29.6 7.9 M29.6 7.9 Q24.5 10.1 26.5 15.3 M26.5 15.3 Q21.0 16.1 21.6 21.6 M21.6 21.6 Q16.1 21.0 15.3 26.5 M15.3 26.5 Q10.1 24.5 7.9 29.6 M7.9 29.6 Q3.5 26.3 0.0 30.6"/>
+      <path d="M50.4 0.0 Q43.3 5.7 48.7 13.0 M48.7 13.0 Q40.4 16.7 43.6 25.2 M43.6 25.2 Q34.7 26.6 35.6 35.6 M35.6 35.6 Q26.6 34.7 25.2 43.6 M25.2 43.6 Q16.7 40.4 13.0 48.7 M13.0 48.7 Q5.7 43.3 0.0 50.4"/>
+      <path d="M70.2 0.0 Q60.3 7.9 67.8 18.2 M67.8 18.2 Q56.2 23.3 60.8 35.1 M60.8 35.1 Q48.3 37.0 49.6 49.6 M49.6 49.6 Q37.0 48.3 35.1 60.8 M35.1 60.8 Q23.3 56.2 18.2 67.8 M18.2 67.8 Q7.9 60.3 0.0 70.2"/>
+      <path d="M90.0 0.0 Q77.3 10.2 86.9 23.3 M86.9 23.3 Q72.1 29.8 77.9 45.0 M77.9 45.0 Q61.9 47.5 63.6 63.6 M63.6 63.6 Q47.5 61.9 45.0 77.9 M45.0 77.9 Q29.8 72.1 23.3 86.9 M23.3 86.9 Q10.2 77.3 0.0 90.0"/>
+    </g>
+  </defs>
+</svg>
+
+
+<nav id="nav">
+  <div class="nav-in">
+    <a href="#top" class="logo">SPD<span>Y</span></a>
+    <div class="nav-links">
+      <a href="#about">About</a><a href="#skills">Skills</a><a href="#work">Work</a><a href="#contact">Contact</a>
+      <a href="#" class="nav-cta">Resume</a>
+    </div>
+  </div>
+</nav>
+
+<main>
+<!-- ======================= HERO ======================= -->
+<section id="top" class="hero wrap">
+  <div class="hero-grid">
+    <div>
+      <span class="caption" data-fade><i class="dot"></i>Raipur, IN — available for work</span>
+      <p class="eyebrow" data-fade>Your friendly neighborhood engineer</p>
+      <h1>
+        <span class="line-clip"><span class="line misreg" data-line>Your</span></span>
+        <span class="line-clip"><span class="line red" data-line>Name Here</span></span>
+      </h1>
+      <p class="blurb" data-fade>Full-stack engineer building interfaces that hold up under real traffic. React and Node on the surface, Postgres and queues underneath.</p>
+      <div class="ctas" data-fade>
+        <a href="#work" class="btn btn-primary">Explore projects</a>
+        <a href="#" download class="btn btn-ghost">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1v9m0 0L4.5 6.5M8 10l3.5-3.5M1.5 12v2.5h13V12" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/></svg>
+          Resume.pdf
+        </a>
+      </div>
+    </div>
+
+    <div data-portrait>
+      <!-- ---------- THE LENS REVEAL ---------- -->
+      <div class="reveal grain" id="reveal" tabindex="0" role="img"
+           aria-label="Portrait. Hover or focus to reveal the photograph underneath.">
+        <!-- BASE: always visible -->
+        <svg class="layer" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <radialGradient id="glow" cx="50%" cy="34%" r="60%">
+              <stop offset="0%" stop-color="#FF4A52"/><stop offset="100%" stop-color="#8E0F17"/>
+            </radialGradient>
+            <pattern id="ht" width="10" height="10" patternUnits="userSpaceOnUse">
+              <circle cx="3" cy="3" r="1.6" fill="#0A0A0B" opacity=".35"/>
+            </pattern>
+          </defs>
+          <rect width="800" height="1000" fill="url(#glow)"/>
+          <rect width="800" height="1000" fill="url(#ht)"/>
+          <g stroke="#F5F3EE" stroke-opacity=".28" fill="none" stroke-width="2">
+            <line x1="400" y1="340" x2="400" y2="-200"/><line x1="400" y1="340" x2="900" y2="-60"/>
+            <line x1="400" y1="340" x2="1000" y2="340"/><line x1="400" y1="340" x2="900" y2="760"/>
+            <line x1="400" y1="340" x2="400" y2="1100"/><line x1="400" y1="340" x2="-100" y2="760"/>
+            <line x1="400" y1="340" x2="-200" y2="340"/><line x1="400" y1="340" x2="-100" y2="-60"/>
+            <circle cx="400" cy="340" r="150"/><circle cx="400" cy="340" r="270"/>
+            <circle cx="400" cy="340" r="400"/><circle cx="400" cy="340" r="540"/>
+          </g>
+          <g fill="#3A060B" fill-opacity=".88">
+            <ellipse cx="400" cy="340" rx="132" ry="160"/>
+            <path d="M180 1000c0-160 98-262 220-262s220 102 220 262z"/>
+          </g>
+          <g font-family="'Space Mono',monospace" fill="#F5F3EE" text-anchor="middle">
+            <text x="400" y="352" font-size="30" letter-spacing="6" fill-opacity=".75">BASE LAYER</text>
+            <text x="400" y="392" font-size="17" letter-spacing="3" fill-opacity=".5">your suit image goes here</text>
+          </g>
+        </svg>
+
+        <!-- REVEALED: three copies, one mask. Two are offset colour plates
+             that fringe the edge cyan and magenta. -->
+        <svg class="layer masked plate c" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#facepanel"/></svg>
+        <svg class="layer masked plate m" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#facepanel"/></svg>
+        <svg class="layer masked" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#facepanel"/></svg>
+
+        <div class="ring" id="ring"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+        <span class="reveal-hint">Hover to unmask</span>
+      </div>
+      <p class="credit">Two images, one mask, zero secrets</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= MARQUEE ======================= -->
+<div class="marquee" id="marquee" aria-hidden="true">
+  <div class="track" id="track"></div>
+</div>
+
+<!-- ======================= ABOUT ======================= -->
+<section id="about" class="wrap pad about">
+  <div class="sec-head">
+    <span class="caption">Behind the mask</span>
+    <h2 class="poster misreg">Who&rsquo;s under it</h2>
+  </div>
+  <div class="about-grid">
+    <div>
+      <p class="first" data-reveal>I build the parts of the web people actually touch &mdash; and the parts that keep them standing up at 3am. Four years across product teams, mostly on interfaces that carry real money, real tenants and real deadlines.</p>
+      <p data-reveal>My range runs from database schema to easing curve. I&rsquo;ve designed multi-tenant data models, shipped payment flows that survive audits, and spent an unreasonable number of evenings tuning a single scroll animation until it felt inevitable.</p>
+      <p data-reveal>The rest of the time I&rsquo;m reading about type design, breaking my own homelab, or arguing that a 200ms transition is a load-bearing feature.</p>
+      <dl class="stats" data-reveal>
+        <div><dt>4+</dt><dd>Years shipping</dd></div>
+        <div><dt>30+</dt><dd>Projects deployed</dd></div>
+        <div><dt>12</dt><dd>Production APIs</dd></div>
+      </dl>
+    </div>
+    <figure class="badge" data-reveal>
+      <svg class="pic" viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice" aria-label="Portrait, unmasked">
+        <rect width="800" height="800" fill="#1A2033"/>
+        <g fill="#F5F3EE" fill-opacity=".16">
+          <ellipse cx="400" cy="300" rx="120" ry="145"/>
+          <path d="M200 800c0-140 90-230 200-230s200 90 200 230z"/>
+        </g>
+        <ellipse cx="400" cy="300" rx="120" ry="145" fill="none" stroke="#00C2FF" stroke-opacity=".5" stroke-width="3"/>
+        <text x="400" y="308" font-family="'Space Mono',monospace" font-size="26" letter-spacing="5"
+              text-anchor="middle" fill="#F5F3EE" fill-opacity=".8">SECOND PHOTO</text>
+      </svg>
+      <figcaption><b>Your Name Here</b><span>Civilian ID</span></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ======================= TECH STACK ======================= -->
+<section class="wrap">
+  <div class="stack">
+    <h3>Primary stack</h3>
+    <ul class="tags" id="stacktags"></ul>
+  </div>
+</section>
+
+<!-- ======================= SKILLS ======================= -->
+<section id="skills" class="wrap pad">
+  <div class="sec-head">
+    <span class="caption">Skills matrix</span>
+    <h2 class="poster misreg">What I reach for</h2>
+    <p class="lede">Grouped by where it runs, not by how confident I feel about it on a given morning.</p>
+  </div>
+  <div class="grid4" id="skillgrid"></div>
+</section>
+
+<!-- ======================= WORK ======================= -->
+<section id="work" class="work pad">
+  <div class="slinger" aria-hidden="true">
+    <div class="sticky">
+      <span class="silk" id="silk"></span>
+      <div class="rig" id="rig">
+        <div id="spiderbody">
+          <svg class="spider" width="74" height="74" viewBox="0 0 100 100" style="color:var(--web)">
+            <g stroke="currentColor" stroke-width="3.4" stroke-linecap="round" fill="none">
+              <path d="M42 42 24 26 12 30" data-leg/><path d="M40 50 20 46 8 52" data-leg/>
+              <path d="M40 58 20 62 10 72" data-leg/><path d="M43 65 27 76 18 86" data-leg/>
+              <path d="M58 42 76 26 88 30" data-leg/><path d="M60 50 80 46 92 52" data-leg/>
+              <path d="M60 58 80 62 90 72" data-leg/><path d="M57 65 73 76 82 86" data-leg/>
+            </g>
+            <ellipse cx="50" cy="41" rx="9" ry="8" fill="currentColor"/>
+            <ellipse cx="50" cy="58" rx="12" ry="15" fill="#E32832" stroke="currentColor" stroke-width="2.5"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="caption">Featured work</span>
+      <h2 class="poster misreg">Things I shipped</h2>
+      <p class="lede">Three builds where the hard part wasn&rsquo;t the interface. Each one links to the write-up.</p>
+    </div>
+    <div class="grid3" id="projgrid"></div>
+  </div>
+</section>
+
+<!-- ======================= CONTACT ======================= -->
+<section id="contact" class="wrap pad">
+  <div class="contact-grid">
+    <div>
+      <div class="sec-head" style="margin-bottom:0">
+        <span class="caption">Signal</span>
+        <h2 class="poster misreg">Send it</h2>
+      </div>
+      <p class="lede">Contract work, full-time roles, or a bug you can&rsquo;t reproduce at 2am. I reply within a day or two.</p>
+      <a class="mailto" href="mailto:you@example.com">you@example.com</a>
+      <ul class="socials">
+        <li><a href="#">GitHub</a></li><li><a href="#">LinkedIn</a></li><li><a href="#">X</a></li>
+      </ul>
+    </div>
+
+    <form id="form" novalidate>
+      <svg class="corner-tl" width="130" height="130" viewBox="0 0 100 100"><use href="#webcorner"/></svg>
+      <svg class="corner-br" width="130" height="130" viewBox="0 0 100 100"><use href="#webcorner"/></svg>
+      <div class="field" data-field>
+        <label for="name">Name</label>
+        <input id="name" name="name" type="text" placeholder="Who&rsquo;s asking">
+        <p class="msg" id="name-msg"></p>
+      </div>
+      <div class="field" data-field>
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" placeholder="where.to@reply.com">
+        <p class="msg" id="email-msg"></p>
+      </div>
+      <div class="field" data-field>
+        <label for="message">Message</label>
+        <textarea id="message" name="message" rows="5" placeholder="What are you building?"></textarea>
+        <p class="msg" id="message-msg"></p>
+      </div>
+      <button class="send" id="send" type="submit" data-field>Send message</button>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <p class="logo">SPD<span>Y</span></p>
+    <p class="small">Built with React, Tailwind and GSAP</p>
+    <a href="#top" class="small">Back to top &uarr;</a>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+gsap.registerPlugin(ScrollTrigger);
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COARSE = matchMedia('(pointer: coarse)').matches;
+
+/* ===========================================================================
+   CONTENT
+   =========================================================================== */
+const ROLES = ['Full stack engineer','Frontend development','GSAP animations','UI/UX design','API architecture','Design systems'];
+const STACK = ['React','Next.js','TypeScript','Node.js','Express','PostgreSQL','MongoDB','Prisma','Redis','Docker','GSAP','Tailwind CSS','AWS','Git'];
+const SKILLS = [
+  {t:'Frontend',b:'The layer people judge you by.',s:['React & Next.js','TypeScript','Tailwind CSS','GSAP / ScrollTrigger','Canvas & SVG','Accessibility (WCAG 2.2)']},
+  {t:'Backend',b:'The layer that pages you at night.',s:['Node.js & Express','REST & GraphQL','Auth (OAuth2, JWT)','Queues & background jobs','Stripe & webhooks','Rate limiting & caching']},
+  {t:'Databases',b:'Where the truth is kept.',s:['PostgreSQL','MongoDB','Redis','Prisma & Drizzle','Schema design & migrations','Query profiling']},
+  {t:'Tools',b:'The workshop.',s:['Docker & Compose','GitHub Actions','Vite & Turborepo','Playwright & Vitest','Figma','Linux & shell']}
+];
+const PROJECTS = [
+  {t:'Multi-tenant SaaS platform',m:'4 min onboarding',s:'Row-level tenant isolation, per-org billing and a shared design system. Onboarding went from a two-day manual setup to a four-minute form.',g:['Next.js','PostgreSQL','Prisma','Stripe']},
+  {t:'Full-stack payment gateway',m:'99.98% uptime',s:'Idempotent charge pipeline with webhook reconciliation and a replayable ledger. Every failed payment can be explained after the fact.',g:['Node.js','Express','Stripe','Redis']},
+  {t:'Notice Hub university portal',m:'9,000 students',s:'Role-based notice board for 9,000 students, with department routing, read receipts and offline-first caching for patchy campus wifi.',g:['React','MongoDB','Express','PWA']}
+];
+
+const SPIDER = `<svg width="18" height="18" viewBox="0 0 24 24" style="color:var(--ink);flex:0 0 auto">
+  <g stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none">
+    <ellipse cx="12" cy="12" rx="3" ry="4" fill="currentColor" stroke="none"/>
+    <path d="M9 9 4 5M9 11 3 10M9 13 3 15M9 15 4 19M15 9l5-4M15 11l6-1M15 13l6 2M15 15l5 4"/>
+  </g></svg>`;
+
+/* Render lists */
+document.getElementById('track').innerHTML =
+  [...ROLES, ...ROLES].map(r => `<span class="item"><span class="role">${r}</span>${SPIDER}</span>`).join('');
+document.getElementById('stacktags').innerHTML =
+  STACK.map(t => `<li><span class="tag" data-badge>${t}</span></li>`).join('');
+document.getElementById('skillgrid').innerHTML = SKILLS.map(c => `
+  <article class="card" data-card>
+    <h3>${c.t}</h3><p class="blurb">${c.b}</p>
+    <ul>${c.s.map(s => `<li>${s}</li>`).join('')}</ul>
+  </article>`).join('');
+document.getElementById('projgrid').innerHTML = PROJECTS.map(p => `
+  <a href="#" class="proj" data-project>
+    <svg class="webcorner" width="120" height="120" viewBox="0 0 100 100"><use href="#webcorner"/></svg>
+    <div>
+      <span class="metric">${p.m}</span><h3>${p.t}</h3><p class="sum">${p.s}</p>
+    </div>
+    <div>
+      <ul class="tags">${p.g.map(g => `<li>${g}</li>`).join('')}</ul>
+      <span class="go">Read the write-up
+        <svg width="16" height="10" viewBox="0 0 16 10" fill="none"><path d="M0 5h14M10 1l4 4-4 4" stroke="currentColor" stroke-width="1.6"/></svg>
+      </span>
+    </div>
+  </a>`).join('');
+
+/* ===========================================================================
+   THE LENS REVEAL
+   Two stacked images. The suit is always visible; the face sits on top with a
+   radial-gradient mask that opens a circle at the pointer. All masked layers
+   read one custom property, so they stay in perfect registration.
+   =========================================================================== */
+(function lens(){
+  const el = document.getElementById('reveal');
+  const ring = document.getElementById('ring');
+  const s = { x:0, y:0, r:0 };
+  const RADIUS = () => Math.min(190, el.getBoundingClientRect().width * 0.42);
+
+  const centre = () => {
+    const b = el.getBoundingClientRect();
+    s.x = b.width / 2; s.y = b.height * 0.34;   // head height, not box centre
+  };
+  centre();
+
+  function paint(){
+    const feather = Math.max(s.r * 0.18, 10);
+    const stop = (s.r / (s.r + feather)) * 100;
+    el.style.setProperty('--lens',
+      `radial-gradient(circle ${s.r + feather}px at ${s.x}px ${s.y}px, #000 0%, #000 ${stop}%, transparent 100%)`);
+    gsap.set(ring, { x:s.x, y:s.y, width:s.r*2, height:s.r*2, autoAlpha: s.r > 6 ? 1 : 0 });
+  }
+  gsap.set(ring, { xPercent:-50, yPercent:-50 });
+  gsap.ticker.add(paint);
+
+  const dur = REDUCE ? 0 : 0.4;
+  const xTo = gsap.quickTo(s, 'x', { duration:dur, ease:'power3.out' });
+  const yTo = gsap.quickTo(s, 'y', { duration:dur, ease:'power3.out' });
+  let idle;
+
+  const open  = () => { idle && idle.pause();
+    gsap.to(s, { r:RADIUS(), duration:REDUCE?0:0.55, ease:'power3.out', overwrite:true }); };
+  const close = () => gsap.to(s, { r:0, duration:REDUCE?0:0.4, ease:'power2.in', overwrite:true,
+    onComplete:() => idle && idle.play() });
+  const move  = e => { const b = el.getBoundingClientRect(); xTo(e.clientX-b.left); yTo(e.clientY-b.top); };
+
+  el.addEventListener('pointerenter', open);
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerleave', close);
+  el.addEventListener('focus', open);
+  el.addEventListener('blur', close);
+
+  // No hover on a phone: the lens drifts on its own until you grab it.
+  if (COARSE && !REDUCE){
+    const b = el.getBoundingClientRect();
+    gsap.set(s, { r: RADIUS()*0.8 });
+    idle = gsap.timeline({ repeat:-1, yoyo:true, defaults:{ ease:'sine.inOut' } })
+      .to(s, { x:b.width*0.35, y:b.height*0.30, duration:3 })
+      .to(s, { x:b.width*0.65, y:b.height*0.40, duration:3 });
+  }
+  new ResizeObserver(() => { if (s.r === 0) centre(); }).observe(el);
+})();
+
+/* ===========================================================================
+   PAGE LOAD SEQUENCE — one orchestrated moment, not scattered effects
+   =========================================================================== */
+gsap.timeline({ defaults:{ ease:'power3.out' } })
+  .from('[data-line]',     { yPercent:120, duration:.9, stagger:.08 })
+  .from('[data-fade]',     { opacity:0, y:18, duration:.7, stagger:.1 }, '-=.5')
+  .from('[data-portrait]', { opacity:0, scale:.94, duration:1, ease:'power4.out' }, '-=.8');
+
+/* Nav solidifies once the hero is behind it */
+ScrollTrigger.create({ start:80, onToggle:self => document.getElementById('nav').classList.toggle('solid', self.isActive) });
+
+/* ===========================================================================
+   MARQUEE — the track holds the roles twice, so -50% loops seamlessly
+   =========================================================================== */
+(function marquee(){
+  const loop = gsap.to('#track', { xPercent:-50, duration:26, ease:'none', repeat:-1 });
+  // Scroll velocity drives speed and direction: the banner is wired into the page.
+  ScrollTrigger.create({
+    trigger:'#marquee', start:'top bottom', end:'bottom top',
+    onUpdate: self => {
+      const boost = 1 + Math.min(Math.abs(self.getVelocity()) / 900, 2.5);
+      gsap.to(loop, { timeScale:self.direction * boost, duration:.4, overwrite:true });
+    }
+  });
+  const el = document.getElementById('marquee');
+  el.addEventListener('pointerenter', () => gsap.to(loop, { timeScale:.15, duration:.4, overwrite:true }));
+  el.addEventListener('pointerleave', () => gsap.to(loop, { timeScale:1, duration:.4, overwrite:true }));
+})();
+
+/* Scroll reveals */
+[['[data-reveal]','#about',40],['[data-card]','#skillgrid',56],['[data-project]','#projgrid',70],['[data-field]','#form',30]]
+  .forEach(([sel, trig, y]) => gsap.from(sel, {
+    y, opacity:0, duration:.75, stagger:.11, ease:'power3.out',
+    scrollTrigger:{ trigger:trig, start:'top 80%' }
+  }));
+
+/* Magnetic stack badges — 6px reads as alive, 20px reads as broken */
+document.querySelectorAll('[data-badge]').forEach(b => {
+  const xTo = gsap.quickTo(b,'x',{duration:.4,ease:'power3'});
+  const yTo = gsap.quickTo(b,'y',{duration:.4,ease:'power3'});
+  b.addEventListener('pointermove', e => {
+    const r = b.getBoundingClientRect();
+    xTo((e.clientX - (r.left + r.width/2)) * .3);
+    yTo((e.clientY - (r.top + r.height/2)) * .4);
+  });
+  b.addEventListener('pointerleave', () => { xTo(0); yTo(0); });
+});
+
+/* ===========================================================================
+   WEB SLINGER — scroll drives the drop and the spin, a loop handles the sway
+   =========================================================================== */
+gsap.fromTo('#silk', { scaleY:.15 }, {
+  scaleY:1, ease:'none',
+  scrollTrigger:{ trigger:'#work', start:'top 60%', end:'bottom bottom', scrub:.6 }
+});
+gsap.to('#rig', {
+  rotateY:540, rotateX:18, ease:'none',
+  scrollTrigger:{ trigger:'#work', start:'top center', end:'bottom top', scrub:1 }
+});
+if (!REDUCE){
+  gsap.timeline({ repeat:-1, yoyo:true, defaults:{ ease:'sine.inOut' } })
+    .to('#spiderbody', { y:14, rotate:6, duration:2.2 })
+    .to('#spiderbody', { y:-6, rotate:-5, duration:2.6 });
+  gsap.to('[data-leg]', {
+    rotate:i => i % 2 ? 7 : -7, transformOrigin:'left center',
+    duration:1.4, repeat:-1, yoyo:true, ease:'sine.inOut', stagger:{ each:.08, from:'center' }
+  });
+}
+
+/* ===========================================================================
+   CONTACT FORM
+   =========================================================================== */
+document.getElementById('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = {
+    name:    document.getElementById('name').value.trim(),
+    email:   document.getElementById('email').value.trim(),
+    message: document.getElementById('message').value.trim()
+  };
+  const errs = {};
+  if (!v.name) errs.name = 'Add a name so I know who to reply to.';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) errs.email = 'That email address is missing something.';
+  if (v.message.length < 10) errs.message = 'Give me a sentence or two to work with.';
+
+  ['name','email','message'].forEach(k => {
+    document.getElementById(k).classList.toggle('err', !!errs[k]);
+    document.getElementById(k + '-msg').textContent = errs[k] || '';
+  });
+
+  if (Object.keys(errs).length){
+    // A short shake beats a red banner: the eye goes straight to the field.
+    gsap.fromTo('#form', { x:-8 }, { x:0, duration:.5, ease:'elastic.out(1,.32)' });
+    return;
+  }
+  const btn = document.getElementById('send');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  setTimeout(() => { btn.textContent = 'Sent — talk soon'; }, 900);
+});
+</script>
+</body>
+</html>
